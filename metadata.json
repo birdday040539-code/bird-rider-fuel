@@ -1,0 +1,6 @@
+{
+  "name": "Bird Rider Fuel",
+  "description": "แอปบันทึกรายรับ ค่าน้ำมัน ค่าใช้จ่าย และคำนวณกำไรสุทธิสำหรับไรเดอร์ส่งอาหารและพัสดุ ใช้งานออฟไลน์ได้",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}
