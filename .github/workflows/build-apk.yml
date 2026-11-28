@@ -1,3 +1,4 @@
+
 name: Build Bird Rider Fuel APK
 
 on:
@@ -18,6 +19,36 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
+
+      - name: Extract app source
+        run: |
+          if [ ! -f bird-rider-fuel.zip ]; then
+            echo "Missing bird-rider-fuel.zip"
+            exit 1
+          fi
+
+          mkdir -p /tmp/bird-rider-fuel-source
+          unzip -q bird-rider-fuel.zip -d /tmp/bird-rider-fuel-source
+
+          MAIN_FILE=$(find /tmp/bird-rider-fuel-source -type f -path '*/src/main.tsx' -print -quit)
+
+          if [ -z "$MAIN_FILE" ]; then
+            echo "Cannot find src/main.tsx inside ZIP"
+            find /tmp/bird-rider-fuel-source -maxdepth 4 -type f | head -80
+            exit 1
+          fi
+
+          APP_ROOT=$(dirname "$(dirname "$MAIN_FILE")")
+
+          if [ ! -f "$APP_ROOT/package.json" ]; then
+            echo "Cannot find package.json"
+            exit 1
+          fi
+
+          cp -a "$APP_ROOT/." "$GITHUB_WORKSPACE/"
+
+          test -f src/main.tsx
+          echo "App source extracted successfully"
 
       - name: Install dependencies
         run: npm install
