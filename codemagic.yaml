@@ -1,65 +1,97 @@
 
-workflows:
-  bird-rider-fuel:
-    name: Bird Rider Fuel APK
-    max_build_duration: 60
-    instance_type: mac_mini_m2
+name: Build Bird Rider Fuel APK
 
-    environment:
-      node: 22
-      java: 17
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
 
-    scripts:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
       - name: Extract app source
-        script: |
-          set -e
-          mkdir -p app-source
-          unzip -o bird-rider-fuel.zip -d app-source
-
-          APP_DIR="$(find app-source -type f -name package.json -not -path '*/node_modules/*' -print -quit | xargs -r dirname)"
-
-          if [ -z "$APP_DIR" ]; then
-            echo "ERROR: package.json not found inside bird-rider-fuel.zip"
+        run: |
+          if [ ! -f bird-rider-fuel.zip ]; then
+            echo "Missing bird-rider-fuel.zip"
             exit 1
           fi
 
-          echo "App source found at: $APP_DIR"
+          mkdir -p /tmp/bird-rider-fuel-source
+          unzip -q bird-rider-fuel.zip -d /tmp/bird-rider-fuel-source
 
-          if [ ! -f "$APP_DIR/capacitor.config.json" ] && [ ! -f "$APP_DIR/capacitor.config.ts" ]; then
-            cp capacitor.config.json "$APP_DIR/capacitor.config.json"
+          MAIN_FILE=$(find /tmp/bird-rider-fuel-source -type f -path '*/src/main.tsx' -print -quit)
+
+          if [ -z "$MAIN_FILE" ]; then
+            echo "Cannot find src/main.tsx inside ZIP"
+            find /tmp/bird-rider-fuel-source -maxdepth 4 -type f
+            exit 1
           fi
 
-          echo "$APP_DIR" > app-source-dir.txt
+          APP_ROOT=$(dirname "$(dirname "$MAIN_FILE")")
 
-      - name: Install dependencies and Capacitor
-        script: |
-          set -e
-          APP_DIR="$(cat app-source-dir.txt)"
-          cd "$APP_DIR"
-          npm install --legacy-peer-deps
-          npm install @capacitor/core@^7 @capacitor/cli@^7 @capacitor/android@^7 --legacy-peer-deps
+          if [ ! -f "$APP_ROOT/package.json" ]; then
+            echo "Cannot find package.json"
+            exit 1
+          fi
+
+          cp -a "$APP_ROOT/." "$GITHUB_WORKSPACE/"
+
+          test -f src/main.tsx
+
+      - name: Install dependencies
+        run: |
+          npm pkg set 'devDependencies.esbuild=^0.28.0'
+          npm install
 
       - name: Build web app
-        script: |
-          set -e
-          APP_DIR="$(cat app-source-dir.txt)"
-          cd "$APP_DIR"
-          npm run build
+        run: npm run build
 
-      - name: Build Android APK
-        script: |
-          set -e
-          APP_DIR="$(cat app-source-dir.txt)"
-          cd "$APP_DIR"
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
 
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Capacitor
+        run: npm install @capacitor/core @capacitor/cli @capacitor/android
+
+      - name: Initialize Capacitor
+        run: |
+          if [ ! -f capacitor.config.ts ] && [ ! -f capacitor.config.json ] && [ ! -f capacitor.config.js ]; then
+            npx cap init "Bird Rider Fuel" "com.birdrider.fuel" --web-dir dist
+          fi
+
+      - name: Add Android platform
+        run: |
           if [ ! -d android ]; then
             npx cap add android
           fi
 
-          npx cap sync android
+      - name: Sync Android
+        run: npx cap sync android
+
+      - name: Build APK
+        run: |
           cd android
           chmod +x gradlew
           ./gradlew assembleDebug
 
-    artifacts:
-      - app-source/**/android/app/build/outputs/apk/debug/*.apk
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Bird-Rider-Fuel-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
