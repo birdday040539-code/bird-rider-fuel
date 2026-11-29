@@ -10,28 +10,56 @@ workflows:
       java: 17
 
     scripts:
-      - name: Install dependencies
+      - name: Extract app source
         script: |
-          npm install
+          set -e
+          mkdir -p app-source
+          unzip -o bird-rider-fuel.zip -d app-source
+
+          APP_DIR="$(find app-source -type f -name package.json -not -path '*/node_modules/*' -print -quit | xargs -r dirname)"
+
+          if [ -z "$APP_DIR" ]; then
+            echo "ERROR: package.json not found inside bird-rider-fuel.zip"
+            exit 1
+          fi
+
+          echo "App source found at: $APP_DIR"
+
+          if [ ! -f "$APP_DIR/capacitor.config.json" ] && [ ! -f "$APP_DIR/capacitor.config.ts" ]; then
+            cp capacitor.config.json "$APP_DIR/capacitor.config.json"
+          fi
+
+          echo "$APP_DIR" > app-source-dir.txt
+
+      - name: Install dependencies and Capacitor
+        script: |
+          set -e
+          APP_DIR="$(cat app-source-dir.txt)"
+          cd "$APP_DIR"
+          npm install --legacy-peer-deps
+          npm install @capacitor/core@^7 @capacitor/cli@^7 @capacitor/android@^7 --legacy-peer-deps
 
       - name: Build web app
         script: |
+          set -e
+          APP_DIR="$(cat app-source-dir.txt)"
+          cd "$APP_DIR"
           npm run build
 
-      - name: Add Android platform
+      - name: Build Android APK
         script: |
-          npm install @capacitor/android
-          npx cap add android
+          set -e
+          APP_DIR="$(cat app-source-dir.txt)"
+          cd "$APP_DIR"
 
-      - name: Sync Android
-        script: |
+          if [ ! -d android ]; then
+            npx cap add android
+          fi
+
           npx cap sync android
-
-      - name: Build APK
-        script: |
           cd android
           chmod +x gradlew
           ./gradlew assembleDebug
 
     artifacts:
-      - android/app/build/outputs/apk/debug/*.apk
+      - app-source/**/android/app/build/outputs/apk/debug/*.apk
